@@ -18,7 +18,18 @@ const handler = async function (req) {
     // Compute today in the USER'S timezone, not the server's UTC. The server
     // runs in UTC, so new Date().getDay() would return yesterday during an
     // Australian morning — and Frankie would write notes about the wrong day.
-    const tz = user.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    // The phone sends its own timezone so Frankie's day matches the date the app shows
+    // (the profile's timezone is the chosen city's, which can be a different day).
+    const validTz = (zone: unknown): string | null => {
+      if (typeof zone !== 'string' || !zone) return null;
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: zone });
+        return zone;
+      } catch {
+        return null;
+      }
+    };
+    const tz = validTz(body.timezone) || validTz(user.timezone) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const _now = new Date();
     // Display parts: weekday + day + month name (e.g. "Tuesday", "15", "September")
     const _dispParts = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).formatToParts(_now);
@@ -69,7 +80,7 @@ const handler = async function (req) {
       try {
         const icsEvents = await fetchTodayIcsEvents(
           user.apple_calendar_ics_url,
-          user.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+          tz
         );
         if (icsEvents.length > 0) {
           events = icsEvents;
