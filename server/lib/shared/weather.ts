@@ -81,9 +81,17 @@ export async function geocode(location) {
       // feed it the first comma segment (the suburb) and disambiguate by
       // postcode/state if the user included them.
       const name = (trimmed.split(',')[0] || trimmed).trim();
-      if (name.length >= 3) {
+      // BOM only knows Australia and matches partial names ("Paris" -> "Paris Creek, SA"),
+      // so skip it when another country is named ("Paris, France") and only accept
+      // a place whose name is exactly the one asked for.
+      const segments = trimmed.split(',').map((p) => p.trim()).filter(Boolean);
+      const last = segments.length > 1 ? segments[segments.length - 1] : '';
+      const namesOtherCountry =
+        !!last && /^[A-Za-z .'-]{4,}$/.test(last) && !/^australia$/i.test(last) && !AU_STATE_BY_CODE[last.toUpperCase()] &&
+        !Object.values(AU_STATE_BY_CODE).some((state) => state.toLowerCase() === last.toLowerCase());
+      if (name.length >= 3 && !namesOtherCountry) {
         const data = await fetchWithRetry(`${BOM_BASE}/locations?search=${encodeURIComponent(name)}`);
-        let matches = data?.data || [];
+        let matches = (data?.data || []).filter((m) => (m.name || '').toLowerCase() === name.toLowerCase());
         if (matches.length) {
           const parts = trimmed.split(',').map((p) => p.trim());
           const postcode = parts.find((p) => /^\d{4}$/.test(p));
