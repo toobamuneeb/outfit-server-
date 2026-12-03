@@ -47,6 +47,8 @@ const handler = async function (req) {
         temp_min: w.temp_min,
         precip: w.precip,
         conditions: weatherDescription(w.code),
+        // true = past the 16-day forecast: last year's weather for these dates.
+        estimated: !!w.estimated,
       }));
 
       // Summarize the climate
@@ -56,7 +58,8 @@ const handler = async function (req) {
         const avgHigh = Math.round(temps.reduce((a, b) => a + b, 0) / temps.length);
         const avgLow = Math.round(minTemps.reduce((a, b) => a + b, 0) / minTemps.length);
         const maxPrecip = Math.max(...weatherDays.map(d => d.precip));
-        climateSummary = `${avgLow}\u2013${avgHigh}\u00b0C, ${maxPrecip > 40 ? 'high rain chance' : maxPrecip > 20 ? 'some rain possible' : 'mostly dry'}`;
+        const estimated = weatherDays.some(d => d.estimated);
+        climateSummary = `${avgLow}\u2013${avgHigh}\u00b0C, ${maxPrecip > 40 ? 'high rain chance' : maxPrecip > 20 ? 'some rain possible' : 'mostly dry'}${estimated ? ' (typical for these dates — live forecast shows up 16 days before)' : ''}`;
       }
     } catch (weatherErr) {
       console.log('Weather lookup failed, continuing without forecast:', weatherErr.message);
@@ -186,14 +189,23 @@ Only use items that exist in the wardrobe (reference by id). If the wardrobe lac
       }),
     }));
 
-    const dailyOutfits = (result.daily_outfits || []).map(d => ({
-      ...d,
-      items: hydrate(d.item_ids),
-    }));
+    // Each day's weather line comes from the real forecast, not from the AI's own words.
+    const dailyOutfits = (result.daily_outfits || []).map((d, i) => {
+      const w = weatherDays[i];
+      return {
+        ...d,
+        weather_note: w
+          ? `${w.conditions}, ${Math.round(w.temp_min)}\u2013${Math.round(w.temp_max)}\u00b0C${w.estimated ? ' (typical)' : ''}`
+          : d.weather_note,
+        items: hydrate(d.item_ids),
+      };
+    });
 
     return Response.json({
       capsule_title: result.capsule_title,
-      climate_summary: result.climate_summary,
+      // The real numbers when there is a forecast; the AI's summary only as a fallback.
+      climate_summary: weatherDays.length > 0 ? climateSummary : result.climate_summary,
+      forecast_estimated: weatherDays.some(d => d.estimated),
       packing_notes: result.packing_notes,
       categories,
       daily_outfits: dailyOutfits,

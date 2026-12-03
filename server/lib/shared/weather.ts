@@ -154,124 +154,119 @@ async function openMeteoGeocode(location) {
 }
 
 // --- Multi-day forecast -------------------------------------------------
+// All trip dates are handled as plain YYYY-MM-DD days in UTC, so the server's own timezone
+// can never shift them by a day.
+const DAY_MS = 86400000;
+// Open-Meteo forecasts today plus 15 days; past that there is no real forecast yet.
+const FORECAST_HORIZON_DAYS = 15;
+const parseYmd = (value) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null;
+};
+const ymd = (ms) => new Date(ms).toISOString().slice(0, 10);
+const todayUtcMs = () => {
+  const now = new Date();
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+};
+// Same day last year (29 Feb becomes 28 Feb).
+const minusOneYear = (ms: number) => {
+  const d = new Date(ms);
+  const day = d.getUTCMonth() === 1 && d.getUTCDate() === 29 ? 28 : d.getUTCDate();
+  return Date.UTC(d.getUTCFullYear() - 1, d.getUTCMonth(), day);
+};
+
+/**
+ * Daily weather for `days` days from `startDate` (YYYY-MM-DD, default today), keyed by the
+ * trip's own dates. Days within the 16-day forecast use the real forecast; days further out
+ * use the same dates last year and are marked `estimated: true`.
+ */
 export async function getWeather(coords, days = 7, startDate) {
   const lat = coords?.latitude;
   const lon = coords?.longitude;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = startDate ? new Date(startDate) : today;
-  start.setHours(0, 0, 0, 0);
+  const today = todayUtcMs();
+  const start = parseYmd(startDate) ?? today;
+  const count = Math.max(1, Math.min(days || 1, 31));
+  const end = start + (count - 1) * DAY_MS;
 
-  // BOM only covers ~7 days ahead and has no past data. Only use it when the
-  // whole requested window is within that range; otherwise fall through to
-  // open-meteo (which handles past dates via the archive and up to 16 days).
-  const startIsFutureOrToday = start.getTime() >= today.getTime();
-  const withinBomWindow = (start.getTime() - today.getTime()) <= 6 * 86400000;
-  if (coords?.geohash && startIsFutureOrToday && withinBomWindow) {
+  // BOM (Australia only) covers ~7 days ahead: use it when the whole trip fits.
+  if (coords?.geohash && start >= today && end <= today + 6 * DAY_MS) {
     const bom = await bomDailyMap(coords);
     if (bom) {
-      // Verify every requested day is covered; if BOM came up short (edge of
-      // the window), fall back to open-meteo for the full range.
-      const end = new Date(start);
-      end.setDate(end.getDate() + Math.max(days - 1, 0));
-      const fmt = (dt) => dt.toISOString().slice(0, 10);
       let allCovered = true;
-      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-        if (!bom[fmt(d)]) { allCovered = false; break; }
+      for (let t = start; t <= end; t += DAY_MS) {
+        if (!bom[ymd(t)]) { allCovered = false; break; }
       }
-      if (allCovered) return bom;
+      if (allCovered) {
+        const out = {};
+        for (let t = start; t <= end; t += DAY_MS) out[ymd(t)] = { ...bom[ymd(t)], estimated: false };
+        return out;
+      }
     }
   }
-  return openMeteoWeather(lat, lon, days, startDate);
+  return openMeteoWeather(lat, lon, start, end, today);
 }
 
-async function bomDailyMap(coords) {
-  try {
-    const fc = await fetchWithRetry(`${BOM_BASE}/locations/${coords.geohash}/forecasts/daily`);
-    if (!fc?.data?.length) return null;
-    const tz = coords.timezone || 'Australia/Sydney';
-    const map = {};
-    for (const entry of fc.data) {
-      const d = bomLocalDate(entry.date, tz);
-      map[d] = {
-        temp_max: entry.temp_max ?? null,
-        temp_min: entry.temp_min ?? null,
-        precip: entry.rain?.chance ?? 0,
-        code: BOM_DESCRIPTOR_TO_CODE[entry.icon_descriptor] ?? 1,
-      };
-    }
-    return map;
-  } catch (err) {
-    console.error('BOM daily forecast failed:', err.message);
-    return null;
-  }
-}
-
-async function openMeteoWeather(lat, lon, days = 7, startDate) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  let url;
-  let isArchive = false;
-
-  if (startDate) {
-    const start = new Date(startDate);
-    start.setHours(0, 0, 0, 0);
-    const diffDays = Math.floor((start - today) / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0 || diffDays > 14) {
-      isArchive = true;
-      const archiveStart = new Date(start);
-      if (diffDays > 14) archiveStart.setFullYear(archiveStart.getFullYear() - 1);
-      const archiveEnd = new Date(archiveStart);
-      archiveEnd.setDate(archiveEnd.getDate() + Math.max(days - 1, 0));
-      const fmt = (dt) => dt.toISOString().slice(0, 10);
-      url = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${fmt(archiveStart)}&end_date=${fmt(archiveEnd)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=auto`;
-    } else {
-      const end = new Date(start);
-      end.setDate(end.getDate() + Math.max(days - 1, 0));
-      const fmt = (dt) => dt.toISOString().slice(0, 10);
-      url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&timezone=auto&start_date=${fmt(start)}&end_date=${fmt(end)}`;
-    }
+const toDay = (d, i, isArchive) => {
+  let precip;
+  if (isArchive) {
+    const mm = d.precipitation_sum?.[i] || 0;
+    precip = mm === 0 ? 0 : mm < 1 ? 20 : mm < 5 ? 50 : 80;
   } else {
-    url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&timezone=auto&forecast_days=${days}`;
+    precip = d.precipitation_probability_max?.[i] || 0;
   }
+  return {
+    temp_max: d.temperature_2m_max[i],
+    temp_min: d.temperature_2m_min[i],
+    precip,
+    code: d.weathercode[i],
+  };
+};
 
-  let data = await fetchWithRetry(url);
+async function archiveRange(lat, lon, fromMs, toMs) {
+  const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${ymd(fromMs)}&end_date=${ymd(toMs)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=auto`;
+  const data = await fetchWithRetry(url);
+  const out = {};
+  const d = data?.daily;
+  if (d?.time) for (let i = 0; i < d.time.length; i++) out[d.time[i]] = toDay(d, i, true);
+  return out;
+}
 
-  if (!data && !isArchive) {
-    const fmt = (dt) => dt.toISOString().slice(0, 10);
-    let archiveStart = new Date(startDate ? startDate : today);
-    archiveStart.setHours(0, 0, 0, 0);
-    archiveStart.setFullYear(archiveStart.getFullYear() - 1);
-    const archiveEnd = new Date(archiveStart);
-    archiveEnd.setDate(archiveEnd.getDate() + Math.max(days - 1, 0));
-    const archiveUrl = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${fmt(archiveStart)}&end_date=${fmt(archiveEnd)}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=auto`;
-    data = await fetchWithRetry(archiveUrl);
-    isArchive = true;
-  }
-
-  if (!data) return {};
+async function openMeteoWeather(lat, lon, start, end, today) {
   const weather = {};
-  const d = data.daily;
-  if (d) {
-    for (let i = 0; i < d.time.length; i++) {
-      let precip;
-      if (isArchive) {
-        const mm = d.precipitation_sum?.[i] || 0;
-        precip = mm === 0 ? 0 : mm < 1 ? 20 : mm < 5 ? 50 : 80;
-      } else {
-        precip = d.precipitation_probability_max?.[i] || 0;
-      }
-      weather[d.time[i]] = {
-        temp_max: d.temperature_2m_max[i],
-        temp_min: d.temperature_2m_min[i],
-        precip,
-        code: d.weathercode[i],
-      };
+  const horizon = today + FORECAST_HORIZON_DAYS * DAY_MS;
+
+  // 1. Real forecast for the part of the trip inside the forecast window.
+  const fcFrom = Math.max(start, today);
+  const fcTo = Math.min(end, horizon);
+  if (fcFrom <= fcTo) {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&timezone=auto&start_date=${ymd(fcFrom)}&end_date=${ymd(fcTo)}`;
+    const data = await fetchWithRetry(url);
+    const d = data?.daily;
+    if (d?.time) for (let i = 0; i < d.time.length; i++) weather[d.time[i]] = { ...toDay(d, i, false), estimated: false };
+  }
+
+  // 2. Days already past (trip started earlier): what actually happened.
+  if (start < today) {
+    const past = await archiveRange(lat, lon, start, Math.min(end, today - DAY_MS));
+    for (const [date, w] of Object.entries(past)) weather[date] = { ...w, estimated: false };
+  }
+
+  // 3. Any trip day still missing (beyond the forecast, or the forecast failed): the same
+  //    dates last year, shown under this trip's dates and marked as an estimate.
+  const missing = [];
+  for (let t = start; t <= end; t += DAY_MS) if (!weather[ymd(t)]) missing.push(t);
+  if (missing.length) {
+    const lastYear = await archiveRange(lat, lon, minusOneYear(missing[0]), minusOneYear(missing[missing.length - 1]));
+    for (const t of missing) {
+      const w = lastYear[ymd(minusOneYear(t))];
+      if (w) weather[ymd(t)] = { ...w, estimated: true };
     }
   }
-  return weather;
+
+  // Keep the trip's day order.
+  const ordered = {};
+  for (let t = start; t <= end; t += DAY_MS) if (weather[ymd(t)]) ordered[ymd(t)] = weather[ymd(t)];
+  return ordered;
 }
 
 // --- Today's weather -----------------------------------------------------
