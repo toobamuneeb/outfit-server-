@@ -5,6 +5,13 @@ import { geocode, getTodayWeather, weatherDescription } from '../shared/weather'
 import { hydrateOutfitItems, isComplete, buildInventory } from '../shared/outfitUtils';
 import { fetchTodayIcsEvents } from '../shared/ics';
 
+// Same list as generateOutfit.ts; the app's Saved filters match on these values.
+const STYLE_CATEGORIES = ['work', 'casual', 'party', 'date', 'summer', 'school_dropoff', 'travel', 'active', 'home', 'special'];
+const toStyleCategory = (value) => {
+  const key = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return STYLE_CATEGORIES.includes(key) ? key : 'casual';
+};
+
 const handler = async function (req) {
   try {
     const base44 = createClientFromRequest(req);
@@ -279,6 +286,8 @@ For each outfit, include an easy_transition ONLY when the day genuinely shifts t
 
 For each outfit, give 3-5 specific, actionable styling_tips \u2014 the little moves that elevate the look and teach the client how to think about styling. Be concrete and reference the actual pieces: how to tuck or half-tuck a shirt, roll sleeves or hems, the layering order, proportions to play with (e.g. a cropped top over a high-rise trouser), which accessories to add or strip back, how to transition the look from desk to drinks, and a quick hair or makeup suggestion when it suits. Avoid generic advice \u2014 make each tip specific to the pieces in the outfit.
 
+Assign exactly one style_category to each outfit from this fixed list: ${STYLE_CATEGORIES.map(c => `"${c}"`).join(', ')}. Pick the one that best captures the outfit's primary real-world use case (what bucket would the client file this look under when they come back to re-wear it?).
+
 Also provide a day timeline \u2014 the key moments in their day with times and brief labels. ${hasEvents ? 'Use the calendar events to build this.' : todaysRhythm.trim() ? 'Build this from their usual day description.' : 'Infer a reasonable day.'} Keep it to 3-5 key moments. Format: [{time: "09:00", activity: "Work"}, ...].
 
 Write a day_note \u2014 your opening line to them this morning. Warm, first person, reference the weather or what's on. 1-2 sentences.
@@ -294,6 +303,7 @@ Return JSON with: timeline (array), day_note (string), outfits (array with exact
 
     let outfits = (result.outfits || []).map((o) => ({
       ...o,
+      style_category: toStyleCategory(o.style_category),
       items: hydrateOutfitItems(o.item_ids, itemMap),
       easy_transition: o.easy_transition && Array.isArray(o.easy_transition.item_ids) && o.easy_transition.item_ids.length > 0
         ? { note: o.easy_transition.note || '', items: hydrateOutfitItems(o.easy_transition.item_ids, itemMap) }
@@ -312,6 +322,7 @@ Return JSON with: timeline (array), day_note (string), outfits (array with exact
       });
       outfits = (result.outfits || []).map((o) => ({
         ...o,
+        style_category: toStyleCategory(o.style_category),
         items: hydrateOutfitItems(o.item_ids, itemMap),
         easy_transition: o.easy_transition && Array.isArray(o.easy_transition.item_ids) && o.easy_transition.item_ids.length > 0
           ? { note: o.easy_transition.note || '', items: hydrateOutfitItems(o.easy_transition.item_ids, itemMap) }
