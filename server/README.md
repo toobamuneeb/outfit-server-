@@ -46,8 +46,28 @@ select cron.schedule('daily-outfit-email', '0 * * * *', $$
 $$);
 ```
 
+## Admin portal
+
+A website at `/admin` on this server: dashboard, users, AI usage, subscriptions and an activity log. It shows counts only, never a user's photos or looks.
+
+1. In Supabase's **SQL Editor**, run `supabase/migrations/20261222000000_admin_portal.sql`.
+2. Make the first owner. They must already have an account in the app:
+
+```sql
+insert into public.admin_users (user_id, role)
+select id, 'owner' from auth.users where email = 'someone@example.com'
+on conflict do nothing;
+```
+
+Only the first owner needs this. Everyone else is added on the portal's **Admins** page, as Owner, Admin or Support. What each role may do is in `lib/admin/roles.ts`. A new person gets a temporary password that is shown once, and must choose their own when they first sign in.
+
+They sign in at `/admin` with their app email and password. A session lasts 8 hours.
+
+It needs no extra environment variables. Changing `SUPABASE_SERVICE_ROLE_KEY` signs every admin out.
+
 ## How the code is organised
 
+- `app/admin` and `lib/admin`: the admin portal.
 - `lib/functions/<name>.ts`: copied from the Base44 web app by `scripts/port-base44-functions.js`, so prompts stay word for word. Don't edit these by hand; re-run the script with a newer export.
 - `lib/shared/compat.ts`: gives those functions the Base44 client shape on top of Supabase.
 - `lib/shared/ai.ts`: the only file that talks to Gemini.

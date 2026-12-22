@@ -24,7 +24,7 @@ const FREE_LIMITS: Record<string, number> = { session: 1, rethink: 1, refine: 5 
 
 // Subscriptions aren't live yet, so every user gets every feature with no free limits.
 // Set this to true when subscriptions launch, together with ALL_FEATURES_UNLOCKED in the app.
-const LIMITS_ENABLED = false;
+export const LIMITS_ENABLED = false;
 
 // Stops a runaway client from running up the AI bill, on any plan.
 const DAILY_AI_CALLS = { free: 100, premium: 500 };
@@ -73,6 +73,10 @@ export function serve(name: string, handler: Handler) {
     const { data } = await auth.auth.getUser(token);
     if (!data.user) return json({ error: 'Unauthorized' }, 401);
     const userId = data.user.id;
+    // Blocked in the admin portal: their login token can outlive the block by up to an hour.
+    if (data.user.banned_until && new Date(data.user.banned_until) > new Date()) {
+      return json({ error: 'This account has been blocked. Please contact support.', code: 'blocked' }, 403);
+    }
 
     const db = serviceClient();
     const { data: isPremium, error: planError } = await db.rpc('is_premium', { p_user: userId });
@@ -129,6 +133,9 @@ export function serve(name: string, handler: Handler) {
         await Promise.all(
           consumed.map(k => db.rpc('refund_usage', { p_user: userId, p_day: day, p_kind: k })),
         );
+      } else {
+        // Per-feature count for the admin portal; it never limits or fails a request.
+        await consume(`fn:${name}`, 1_000_000).catch(error => console.error('usage count:', error.message));
       }
       for (const [key, value] of Object.entries(CORS_HEADERS)) response.headers.set(key, value);
       return response;
