@@ -1,15 +1,16 @@
 import { redirect } from 'next/navigation';
 import { currentAdmin } from '@/lib/admin/session';
 import ActionForm from '../ActionForm';
+import AuthFrame from '../AuthFrame';
 import { login } from '../actions';
 
 export default async function LoginPage() {
   // A database that isn't set up yet should still show the form, which explains the problem.
   if (await currentAdmin().catch(() => null)) redirect('/admin');
   return (
-    <main className="login">
-      <p className="wordmark">HI FRANKIE</p>
-      <h1>Admin sign in</h1>
+    <AuthFrame>
+      <h1>Welcome back</h1>
+      <p className="muted">Sign in with your admin account.</p>
       <ActionForm action={login} label="Sign in" pendingLabel="Signing in…" className="stack">
         <label>
           Email
@@ -20,6 +21,6 @@ export default async function LoginPage() {
           <input name="password" type="password" autoComplete="current-password" required />
         </label>
       </ActionForm>
-    </main>
+    </AuthFrame>
   );
 }
