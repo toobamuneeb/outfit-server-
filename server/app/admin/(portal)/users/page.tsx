@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { listUsers } from '@/lib/admin/data';
 import { requireAdmin } from '@/lib/admin/session';
+import SubmitButton from '../../SubmitButton';
 import { count, date, pageNumber, Pager, Plan, TableWrap } from '../parts';
 
 const FILTERS = { all: 'All', free: 'Free', premium: 'Premium', blocked: 'Blocked' };
@@ -25,7 +26,7 @@ export default async function UsersPage({ searchParams }: Props) {
         <form action="/admin/users" role="search">
           <input type="hidden" name="filter" value={filter} />
           <input type="search" name="q" defaultValue={search} placeholder="Name or email" aria-label="Search by name or email" />
-          <button type="submit">Search</button>
+          <SubmitButton label="Search" pendingLabel="Searching…" />
         </form>
         <div className="tabs">
           {Object.entries(FILTERS).map(([value, label]) => (

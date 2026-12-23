@@ -2,6 +2,7 @@
 
 import { type ReactNode, useActionState } from 'react';
 import type { FormState } from './actions';
+import { Busy } from './SubmitButton';
 
 interface ActionFormProps {
   action: (state: FormState, form: FormData) => Promise<FormState>;
@@ -28,8 +29,8 @@ export default function ActionForm({
       }}
     >
       {children}
-      <button type="submit" disabled={pending} className={danger ? 'danger' : secondary ? 'secondary' : undefined}>
-        {pending ? pendingLabel : label}
+      <button type="submit" disabled={pending} aria-busy={pending} className={danger ? 'danger' : secondary ? 'secondary' : undefined}>
+        <Busy busy={pending}>{pending ? pendingLabel : label}</Busy>
       </button>
       <p role="status" className={state.error ? 'message error' : 'message'}>
         {state.error ?? state.ok}

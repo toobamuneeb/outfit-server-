@@ -63,10 +63,13 @@ export async function getMembership(userId: string) {
 export const currentAdmin = cache(async (): Promise<Admin | null> => {
   const session = readSession((await cookies()).get(COOKIE)?.value);
   if (!session) return null;
-  const membership = await getMembership(session.userId);
+  // Both at once: each is a trip to the database.
+  const [membership, { data }] = await Promise.all([
+    getMembership(session.userId),
+    serviceClient().auth.admin.getUserById(session.userId),
+  ]);
   // '-infinity' (never reset) isn't a date, so the comparison is false and the session stands.
   if (!membership || session.startedAt < Date.parse(membership.sessions_valid_from)) return null;
-  const { data } = await serviceClient().auth.admin.getUserById(session.userId);
   const bannedUntil = data.user?.banned_until;
   if (!data.user || (bannedUntil && new Date(bannedUntil) > new Date())) return null;
   return {

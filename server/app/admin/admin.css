@@ -30,6 +30,18 @@ button { padding: 0 18px; background: var(--ink); color: #fff; cursor: pointer; 
 button.secondary { background: transparent; color: var(--ink); }
 button.danger { background: var(--bad); border-color: var(--bad); }
 button:disabled { opacity: 0.55; cursor: default; }
+button[aria-busy='true'] { opacity: 1; cursor: progress; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.spinner { width: 15px; height: 15px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading { display: grid; gap: 14px; }
+.bone { background: linear-gradient(90deg, #ebe8e0 25%, #f6f4ef 50%, #ebe8e0 75%); background-size: 200% 100%; animation: shimmer 1.3s ease-in-out infinite; }
+.bone.title { width: 220px; height: 36px; margin-bottom: 18px; }
+.bone.tile { height: 96px; }
+.bone.line { height: 44px; }
+.bone-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 18px; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } .bone { animation: none; } }
 label { display: grid; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
 
 .auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100vh; }

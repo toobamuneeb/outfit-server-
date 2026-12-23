@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useActionState } from 'react';
 import { resetPassword, sendResetCode } from '../actions';
+import { Busy } from '../SubmitButton';
 
 function Message({ error, ok }: { error?: string; ok?: string }) {
   return <p role="status" className={error ? 'message error' : 'message'}>{error ?? ok}</p>;
@@ -23,7 +24,9 @@ export default function ForgotForm() {
             Email
             <input name="email" type="email" autoComplete="username" required />
           </label>
-          <button type="submit" disabled={sending}>{sending ? 'Sending…' : 'Send code'}</button>
+          <button type="submit" disabled={sending} aria-busy={sending}>
+            <Busy busy={sending}>{sending ? 'Sending…' : 'Send code'}</Busy>
+          </button>
           <Message error={sent.error} />
         </form>
         <p className="auth-link"><Link href="/admin/login">Back to sign in</Link></p>
@@ -49,7 +52,9 @@ export default function ForgotForm() {
           New password again
           <input name="again" type="password" autoComplete="new-password" minLength={10} required />
         </label>
-        <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save and sign in'}</button>
+        <button type="submit" disabled={saving} aria-busy={saving}>
+          <Busy busy={saving}>{saving ? 'Saving…' : 'Save and sign in'}</Busy>
+        </button>
         <Message error={reset.error} />
       </form>
       <form action={send} className="auth-link">

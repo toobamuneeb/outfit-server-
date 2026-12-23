@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { can, ROLE_INFO } from '@/lib/admin/roles';
 import { requireAdmin } from '@/lib/admin/session';
 import { logout } from '../actions';
+import SubmitButton from '../SubmitButton';
 import NavLinks from './NavLinks';
 
 export default async function PortalLayout({ children }: { children: ReactNode }) {
@@ -21,7 +22,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
         <NavLinks links={links} />
         <form action={logout} className="account">
           <span title={admin.email}>{admin.email}<small>{ROLE_INFO[admin.role].label}</small></span>
-          <button type="submit" className="secondary">Sign out</button>
+          <SubmitButton label="Sign out" pendingLabel="Signing out…" className="secondary" />
         </form>
       </header>
       <main>{children}</main>
