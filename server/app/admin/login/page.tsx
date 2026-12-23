@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { currentAdmin } from '@/lib/admin/session';
 import ActionForm from '../ActionForm';
@@ -21,6 +22,7 @@ export default async function LoginPage() {
           <input name="password" type="password" autoComplete="current-password" required />
         </label>
       </ActionForm>
+      <p className="auth-link"><Link href="/admin/forgot">Forgot password?</Link></p>
     </AuthFrame>
   );
 }

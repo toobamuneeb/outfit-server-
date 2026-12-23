@@ -17,6 +17,9 @@ const ACTIONS: Record<string, string> = {
   remove_admin: 'Removed admin',
   reset_admin_password: 'New temporary password',
   set_password: 'Chose own password',
+  reset_requested: 'Asked for a reset code',
+  reset_failed: 'Wrong reset code',
+  password_reset: 'Reset password with email code',
 };
 
 function describe(entry: LogEntry) {
@@ -44,7 +47,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   <td>{entry.admin_email ?? '–'}</td>
                   <td>
                     {describe(entry)}
-                    {entry.action !== 'login_failed' && entry.status !== 'done' && (
+                    {entry.action !== 'login_failed' && entry.action !== 'reset_failed' && entry.status !== 'done' && (
                       <span className="tag bad">{entry.status === 'failed' ? 'Failed' : 'Not finished'}</span>
                     )}
                   </td>

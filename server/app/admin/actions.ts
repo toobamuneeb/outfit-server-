@@ -16,6 +16,8 @@ export interface FormState {
   ok?: string;
   /** Shown once and never stored or logged. */
   password?: string;
+  /** Forgot password: the address the code was sent to, which moves the form to its second step. */
+  email?: string;
 }
 
 const MAX_FAILED_LOGINS = 5;
@@ -31,26 +33,35 @@ async function checkPassword(email: string, password: string) {
   return data.user?.id ?? null;
 }
 
+async function clientIp() {
+  return ((await headers()).get('x-forwarded-for') ?? 'unknown').split(',')[0].trim();
+}
+
+// An error when this IP has failed too often lately. Counted from the activity log.
+async function lockedOut(action: string, ip: string): Promise<FormState | null> {
+  const { count, error } = await serviceClient()
+    .from('admin_audit_log')
+    .select('id', { count: 'exact', head: true })
+    .eq('action', action)
+    .eq('details->>ip', ip)
+    .gte('created_at', new Date(Date.now() - LOCK_MINUTES * 60_000).toISOString());
+  if (error) {
+    console.error(`admin ${action}:`, error.message);
+    return { error: 'The admin portal is not ready. Has its database migration been run?' };
+  }
+  if ((count ?? 0) >= MAX_FAILED_LOGINS) return { error: `Too many attempts. Try again in ${LOCK_MINUTES} minutes.` };
+  return null;
+}
+
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get('email') ?? '').trim().toLowerCase().slice(0, 200);
   const password = String(form.get('password') ?? '');
   if (!email || !password) return { error: 'Enter your email and password.' };
 
   const db = serviceClient();
-  const ip = ((await headers()).get('x-forwarded-for') ?? 'unknown').split(',')[0].trim();
-  const { count, error: countError } = await db
-    .from('admin_audit_log')
-    .select('id', { count: 'exact', head: true })
-    .eq('action', 'login_failed')
-    .eq('details->>ip', ip)
-    .gte('created_at', new Date(Date.now() - LOCK_MINUTES * 60_000).toISOString());
-  if (countError) {
-    console.error('admin login:', countError.message);
-    return { error: 'The admin portal is not ready. Has its database migration been run?' };
-  }
-  if ((count ?? 0) >= MAX_FAILED_LOGINS) {
-    return { error: `Too many failed attempts. Try again in ${LOCK_MINUTES} minutes.` };
-  }
+  const ip = await clientIp();
+  const locked = await lockedOut('login_failed', ip);
+  if (locked) return locked;
 
   const userId = await checkPassword(email, password);
   if (!userId || !(await getMembership(userId))) {
@@ -59,6 +70,75 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   }
 
   await db.from('admin_audit_log').insert({ action: 'login', admin_id: userId, admin_email: email });
+  await startSession(userId);
+  redirect('/admin');
+}
+
+function anonClient() {
+  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+// Step 1 of forgot password. Sends the same recovery code email the app uses. The answer is the
+// same whether or not the email is an admin, so the form can't be used to find admin accounts.
+export async function sendResetCode(_: FormState, form: FormData): Promise<FormState> {
+  const email = String(form.get('email') ?? '').trim().toLowerCase().slice(0, 200);
+  if (!email.includes('@')) return { error: 'Enter your email.' };
+  const ip = await clientIp();
+  const locked = await lockedOut('reset_requested', ip);
+  if (locked) return locked;
+
+  const db = serviceClient();
+  await db.from('admin_audit_log').insert({ action: 'reset_requested', status: 'done', admin_email: email, details: { ip } });
+  const account = await findAccount(email).catch(() => null);
+  if (account?.is_admin && !account.blocked) {
+    const { error } = await anonClient().auth.resetPasswordForEmail(email);
+    if (error) {
+      console.error('admin reset code:', error.message);
+      if (error.status === 429) return { error: 'Too many emails were sent. Wait a minute and try again.' };
+    }
+  }
+  return { ok: `If ${email} is an admin account, a code is on its way. Check your inbox and spam.`, email };
+}
+
+// Step 2: the emailed code proves the email, then the new password is saved.
+export async function resetPassword(_: FormState, form: FormData): Promise<FormState> {
+  const email = String(form.get('email') ?? '').trim().toLowerCase().slice(0, 200);
+  const code = String(form.get('code') ?? '').replace(/\s/g, '');
+  const password = String(form.get('password') ?? '');
+  const keep = { email };
+  if (!/^\d{6,10}$/.test(code)) return { ...keep, error: 'Enter the code from the email.' };
+  if (password.length < 10) return { ...keep, error: 'Use at least 10 characters.' };
+  if (password !== form.get('again')) return { ...keep, error: 'The two passwords don’t match.' };
+
+  const ip = await clientIp();
+  const locked = await lockedOut('reset_failed', ip);
+  if (locked) return { ...keep, ...locked };
+
+  const db = serviceClient();
+  const auth = anonClient();
+  const { data } = await auth.auth.verifyOtp({ email, token: code, type: 'recovery' });
+  if (data.session) await auth.auth.signOut({ scope: 'local' });
+  const userId = data.user?.id;
+  const member = userId ? await getMembership(userId) : null;
+  const blocked = member ? (await findAccount(email).catch(() => null))?.blocked !== false : false;
+  if (!userId || !member || blocked) {
+    await db.from('admin_audit_log').insert({ action: 'reset_failed', status: 'failed', admin_email: email, details: { ip } });
+    return { ...keep, error: 'That code is wrong or has expired. Check it, or send a new one.' };
+  }
+
+  const self = { id: userId, email, role: member.role, mustChangePassword: member.must_change_password };
+  const failure = await audited(self, 'password_reset', self, { ip }, async () => {
+    const { error } = await db.auth.admin.updateUserById(userId, { password });
+    if (error) return { error };
+    // Signs out every other portal session, and a temporary password is no longer in use.
+    return db
+      .from('admin_users')
+      .update({ must_change_password: false, sessions_valid_from: new Date().toISOString() })
+      .eq('user_id', userId);
+  });
+  if (failure) return { ...keep, error: `Could not save the password: ${failure}` };
   await startSession(userId);
   redirect('/admin');
 }
@@ -275,7 +355,7 @@ export async function newTemporaryPassword(_: FormState, form: FormData): Promis
   const admin = await adminWho('admins');
   const member = admin && (await managed(admin, form));
   if (!admin || !member) return NOT_ALLOWED;
-  if (!member.must_change_password) return { error: 'They have set their own password. They can reset it in the app.' };
+  if (!member.must_change_password) return { error: 'They have set their own password. They can use “Forgot password” on the sign-in page.' };
   const password = temporaryPassword();
   const failure = await audited(admin, 'reset_admin_password', member, {}, async () => {
     const db = serviceClient();
