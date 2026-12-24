@@ -16,7 +16,8 @@ export default async function UsersPage({ searchParams }: Props) {
   const page = pageNumber(params.page);
   const users = await listUsers(search, filter, page);
   const total = users[0]?.total ?? 0;
-  const filtered = search !== '' || filter !== 'all';
+  // Clearing the search keeps the tab: in Free it shows every free user.
+  const clearSearch = filter === 'all' ? '/admin/users' : `/admin/users?filter=${filter}`;
   const href = (next: { filter?: string; page?: number }) =>
     `/admin/users?${new URLSearchParams({ q: search, filter: next.filter ?? filter, page: String(next.page ?? 1) })}`;
 
@@ -28,7 +29,7 @@ export default async function UsersPage({ searchParams }: Props) {
           <input type="hidden" name="filter" value={filter} />
           <input type="search" name="q" defaultValue={search} placeholder="Name or email" aria-label="Search by name or email" />
           <SubmitButton label="Search" pendingLabel="Searching…" />
-          {filtered && <Link href="/admin/users" className="button secondary">Clear</Link>}
+          {search && <Link href={clearSearch} className="button secondary">Clear</Link>}
         </form>
         <div className="tabs">
           {Object.entries(FILTERS).map(([value, label]) => (
@@ -38,7 +39,8 @@ export default async function UsersPage({ searchParams }: Props) {
       </div>
       {users.length === 0 ? (
         <p className="empty">
-          No users match{search && <> “{search}”</>}.{' '}<Link href="/admin/users">Clear search and filter</Link>
+          No users match{search && <> “{search}”</>}.{' '}
+          {search ? <Link href={clearSearch}>Clear search</Link> : <Link href="/admin/users">Show all users</Link>}
         </p>
       ) : (
         <>
