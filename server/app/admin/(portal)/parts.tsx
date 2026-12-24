@@ -33,15 +33,38 @@ export function Plan({ user }: { user: Pick<UserRow, 'premium' | 'blocked'> }) {
   );
 }
 
+// The first, last and nearby pages, with null where pages are skipped: 1 … 4 5 6 … 12
+function pageList(page: number, pages: number): (number | null)[] {
+  const wanted = new Set([1, pages, page - 1, page, page + 1].filter(n => n >= 1 && n <= pages));
+  // Fill a gap of one page instead of showing "…" for it.
+  if (wanted.has(3)) wanted.add(2);
+  if (wanted.has(pages - 2)) wanted.add(pages - 1);
+  const sorted = [...wanted].sort((a, b) => a - b);
+  return sorted.flatMap((n, i) => (i > 0 && n - sorted[i - 1] > 1 ? [null, n] : [n]));
+}
+
 export function Pager({ page, total, href }: { page: number; total: number; href: (page: number) => string }) {
   const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
   if (pages === 1 && page === 1) return null;
+  const first = Math.min((page - 1) * PAGE_SIZE + 1, total);
+  const last = Math.min(page * PAGE_SIZE, total);
   return (
-    <div className="pager">
-      {page > 1 ? <Link href={href(Math.min(page - 1, pages))}>Previous</Link> : <span />}
-      <span>Page {count(page)} of {count(pages)}</span>
-      {page < pages ? <Link href={href(page + 1)}>Next</Link> : <span />}
-    </div>
+    <nav className="pager" aria-label="Pages">
+      <span className="muted">
+        {page > pages ? 'Past the last page' : `Showing ${count(first)}–${count(last)} of ${count(total)}`}
+      </span>
+      <div className="pages">
+        {page > 1
+          ? <Link href={href(Math.min(page - 1, pages))} aria-label="Previous page">‹ Prev</Link>
+          : <span className="off">‹ Prev</span>}
+        {pageList(Math.min(page, pages), pages).map((n, i) => n === null
+          ? <span key={`gap${i}`} className="gap">…</span>
+          : <Link key={n} href={href(n)} aria-current={n === page ? 'page' : undefined}>{count(n)}</Link>)}
+        {page < pages
+          ? <Link href={href(page + 1)} aria-label="Next page">Next ›</Link>
+          : <span className="off">Next ›</span>}
+      </div>
+    </nav>
   );
 }
 

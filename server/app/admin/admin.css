@@ -106,8 +106,15 @@ tr:last-child td { border-bottom: 0; }
 .tag { display: inline-block; padding: 1px 8px; margin-right: 6px; border: 1px solid var(--line); font-size: 13px; }
 .tag.solid { background: var(--ink); border-color: var(--ink); color: #fff; }
 .tag.bad { border-color: var(--bad); color: var(--bad); }
-.pager { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 16px; font-size: 14px; }
-.pager > :last-child { text-align: right; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; font-size: 14px; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pages a, .pages span { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); background: var(--card); text-decoration: none; }
+.pages a:hover { border-color: var(--ink); }
+.pages a[aria-current] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pages .off { color: var(--muted); opacity: 0.5; }
+.pages .gap { border-color: transparent; background: none; min-width: 20px; padding: 0; }
+a.button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 18px; border: 1px solid var(--ink); background: var(--ink); color: #fff; text-decoration: none; white-space: nowrap; }
+a.button.secondary { background: transparent; color: var(--ink); }
 .notice { padding: 12px 16px; background: #ebe8e0; }
 
 .action { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
